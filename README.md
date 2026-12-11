@@ -55,3 +55,8 @@ On mango, add to its config so its own layer animation does not run over the dro
 ```
 layer_rule=no_animation:1,no_blur:1,layer_name:desk_ui\.wifi-picker
 ```
+
+## License
+
+MIT; see [LICENSE](LICENSE). `packages/layershell/protocol/wlr-layer-shell-unstable-v1.xml` keeps
+its own permissive license, in the file's header.
