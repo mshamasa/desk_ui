@@ -1,0 +1,8 @@
+.{
+    .name = .netwifi,
+    .version = "0.1.0",
+    .fingerprint = 0xa4a94d771ad29851,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{},
+    .paths = .{ "build.zig", "build.zig.zon", "src" },
+}

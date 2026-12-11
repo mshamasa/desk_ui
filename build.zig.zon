@@ -1,0 +1,16 @@
+.{
+    .name = .desk_ui,
+    .version = "0.1.0",
+    .fingerprint = 0xe93ffebecacaef07,
+    .minimum_zig_version = "0.17.0",
+    .dependencies = .{
+        .netwifi = .{ .path = "packages/netwifi" },
+        .ui_common = .{ .path = "packages/ui_common" },
+        .layershell = .{ .path = "packages/layershell" },
+        .dvui = .{
+            .url = "git+https://github.com/david-vanderson/dvui#7b096af88f439f8b9a993b906710706a0f131469",
+            .hash = "dvui-0.6.0-dev-AQFJmQk0BAHjWj2WDm2ZFCY3dNb_QH6DMq6zh4oTyswy",
+        },
+    },
+    .paths = .{ "build.zig", "build.zig.zon", "apps", "packages" },
+}
