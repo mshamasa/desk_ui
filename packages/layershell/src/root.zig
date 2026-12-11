@@ -84,7 +84,7 @@ pub const Surface = opaque {
     pub fn show(self: *Surface, opts: ShowOptions) error{ShowFailed}!void {
         const o: Options = .{
             .namespace = opts.namespace.ptr,
-            .layer = @intFromEnum(opts.layer),
+            .layer = @backingInt(opts.layer),
             .anchor = @bitCast(opts.anchor),
             .width = opts.width,
             .height = opts.height,
@@ -93,7 +93,7 @@ pub const Surface = opaque {
             .margin_bottom = opts.margin.bottom,
             .margin_left = opts.margin.left,
             .exclusive_zone = opts.exclusive_zone,
-            .keyboard = @intFromEnum(opts.keyboard),
+            .keyboard = @backingInt(opts.keyboard),
         };
         if (dk_layer_show(self, &o) != 0) return error.ShowFailed;
     }

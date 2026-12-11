@@ -1,11 +1,13 @@
-//! `zig build shots`: a PNG of each state of the Wi-Fi dropdown, and of its opening and closing
-//! frame by frame, in zig-out/shots. The quickest way to look at a design change: no clicking and
-//! no real networks (fixture.zig). Needs a display, but its window stays hidden.
+//! `zig build shots`: a PNG of each state of the Wi-Fi dropdown, of its opening and closing frame
+//! by frame, and of it in each colour preset, in zig-out/shots. The quickest way to look at a
+//! design change: no clicking and no real networks (fixture.zig). Needs a display, but its window
+//! stays hidden.
 //!
 //! A test only because dvui's harness is test-only.
 const std = @import("std");
 const dvui = @import("dvui");
 const netwifi = @import("netwifi");
+const ui = @import("ui_common");
 const f = @import("fixture.zig");
 
 const out_dir = "zig-out/shots";
@@ -59,6 +61,26 @@ test "shots" {
 
     try dvui.testing.pressKey(.escape, .none);
     for (0..6) |i| try shot(dir, try std.fmt.bufPrint(&name_buf, "10-closing-{d:0>2}.png", .{i}));
+}
+
+test "theme shots" {
+    // The dropdown in each preset: open, the password panel showing (field, buttons, accent).
+    defer ui.style.apply(ui.Palette.default);
+    const io = std.testing.io;
+    var dir = try std.Io.Dir.cwd().createDirPathOpen(io, out_dir, .{});
+    defer dir.close(io);
+    var name_buf: [64]u8 = undefined;
+    inline for (comptime std.meta.fieldNames(ui.Palette.Preset)) |name| {
+        ui.style.apply(ui.Palette.preset(@field(ui.Palette.Preset, name)));
+        var t = try f.start(io, std.testing.allocator);
+        defer f.finish(&t);
+        try f.clickOn("wifi-control");
+        try f.clickOn("wifi-row-2");
+        try dvui.testing.writeText("hunter2!");
+        try dvui.testing.moveTo("wifi-row-3");
+        try dvui.testing.settle(f.frame);
+        try shot(dir, try std.fmt.bufPrint(&name_buf, "11-theme-{s}.png", .{name}));
+    }
 }
 
 fn shot(dir: std.Io.Dir, name: []const u8) !void {

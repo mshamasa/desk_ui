@@ -26,13 +26,15 @@ const c = SDLBackend.c;
 const log = std.log.scoped(.wifi_picker);
 
 const usage =
-    \\Usage: wifi-picker [--right N] [--foreground] [--quit]
+    \\Usage: wifi-picker [--right N] [--theme NAME|FILE] [--foreground] [--quit]
     \\
     \\Opens the Wi-Fi dropdown below the bar, or closes it if it is open. The picker runs in the
     \\background while the dropdown is up, logging to $XDG_RUNTIME_DIR/desk_ui-wifi-picker.log.
     \\
     \\  --right N      put the dropdown's right edge N pixels from the screen's right edge
     \\                 (default 8)
+    \\  --theme NAME   colours: desk, tokyo-night, gruvbox-dark, catppuccin-mocha, or the path
+    \\    or FILE      of a theme file (default: $XDG_CONFIG_HOME/desk_ui/theme.zon, if there is one)
     \\  --foreground   opening, keep the picker in this terminal, logging here
     \\  --quit         close the dropdown and stop the picker at once
     \\
@@ -47,6 +49,8 @@ const Config = struct {
     command: instance.Command = .toggle,
     /// Starting the picker, stay in the terminal instead of going to the background.
     foreground: bool = false,
+    /// A preset or a theme file, instead of the one in ~/.config.
+    theme: ?[]const u8 = null,
 };
 
 pub fn main(init: std.process.Init) !u8 {
@@ -70,6 +74,9 @@ pub fn main(init: std.process.Init) !u8 {
         log.err("cannot listen on {s}: {t}", .{ path, err });
         return 1;
     };
+
+    // Before going to the background, so a mistake in the theme is reported here.
+    ui.style.apply(ui.Palette.load(gpa, io, init.environ_map, config.theme));
 
     // Hand the shell (or Waybar) back its prompt: carry on in the background. Already listening, so
     // a click that comes in meanwhile waits in the socket's queue.
@@ -301,6 +308,8 @@ fn parseArgs(args: std.process.Args) !Config {
     while (it.next()) |arg| {
         if (std.mem.eql(u8, arg, "--quit")) {
             config.command = .quit;
+        } else if (std.mem.eql(u8, arg, "--theme")) {
+            config.theme = it.next() orelse return error.MissingValue;
         } else if (std.mem.eql(u8, arg, "--foreground")) {
             config.foreground = true;
         } else if (std.mem.eql(u8, arg, "--right")) {

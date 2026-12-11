@@ -25,7 +25,7 @@ pub fn dark() dvui.Theme {
         .fill = style.accent,
         .fill_hover = style.accent.lerp(.white, 0.12),
         .fill_press = style.accent.lerp(.black, 0.12),
-        .text = .white,
+        .text = style.on_accent,
         .border = style.accent,
     };
     return t;

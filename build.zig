@@ -32,7 +32,8 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run every test: the packages' and the apps' UI tests");
     const test_roots = [_]*std.Build.Module{
         netwifi,
-        b.createModule(.{ .root_source_file = ui_common_dep.path("src/Spring.zig"), .target = target, .optimize = optimize }),
+        // with dvui's testing backend: Spring, Palette, widgets
+        ui_common_testing,
     };
     for (test_roots) |mod| test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = mod })).step);
 

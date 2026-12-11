@@ -33,9 +33,13 @@ var state: picker.State = .{};
 var wifi_io: std.Io.Threaded = undefined;
 
 fn init(win: *dvui.Window) !void {
-    win.themeSet(ui.theme.dark());
     const gpa = std.heap.smp_allocator;
-    const env = try dvui.App.main_init.?.environ_map.createPosixBlock(gpa, .{});
+    const main_init = dvui.App.main_init.?;
+    // The user's theme, as `wifi-picker` uses it; WIFI_PICKER_THEME=<preset or file> to try another.
+    const choice: ?[]const u8 = if (std.c.getenv("WIFI_PICKER_THEME")) |t| std.mem.span(t) else null;
+    ui.style.apply(ui.Palette.load(gpa, main_init.io, main_init.environ_map, choice));
+    win.themeSet(ui.theme.dark());
+    const env = try main_init.environ_map.createPosixBlock(gpa, .{});
     wifi_io = .init(gpa, .{ .environ = .{ .block = env } });
     wifi = .{ .io = wifi_io.io(), .win = win };
     // Fill the bar's control before anyone opens the dropdown.

@@ -62,7 +62,7 @@ pub fn send(io: std.Io, path: []const u8, cmd: Command) bool {
     defer stream.close(io);
     var buf: [1]u8 = undefined;
     var w = stream.writer(io, &buf);
-    w.interface.writeByte(@intFromEnum(cmd)) catch return false;
+    w.interface.writeByte(@backingInt(cmd)) catch return false;
     w.interface.flush() catch return false;
     return true;
 }

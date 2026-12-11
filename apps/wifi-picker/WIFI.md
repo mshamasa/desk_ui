@@ -77,7 +77,11 @@ clicking), including the opening and closing frame by frame. Look there after an
 ## Look
 
 All the numbers live in `packages/ui_common/src/style.zig`; dvui's own widgets (buttons, text
-fields) get them through `ui_common.theme.dark()`.
+fields) get them through `ui_common.theme.dark()`. The colours come from the user's palette
+(`ui_common.Palette`: a preset — desk, tokyo-night, gruvbox-dark, catppuccin-mocha — with any colour
+replaced, from `~/.config/desk_ui/theme.zon` or `--theme`); the hex values below are desk's. The
+washes and hairlines are the palette's text colour, faint, so they suit any palette.
+`zig build shots` renders the dropdown in each preset (`11-theme-*.png`).
 
 | | |
 |---|---|
