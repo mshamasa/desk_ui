@@ -134,6 +134,9 @@ fn content(state: *State, wifi: *Wifi, actions: *Actions) void {
     var scroll = dvui.scrollArea(@src(), .{ .horizontal = .none }, .{ .expand = .horizontal, .max_size_content = .height(380), .background = false });
     defer scroll.deinit();
 
+    // A click is seen as its row is drawn: one on a row below an open panel moves the panel after it
+    // was drawn this frame. Draw the moved one next frame, not a second one now.
+    var panel_drawn = false;
     for (scan.networks, 0..) |*net, i| {
         const joining = if (wifi.joining) |j| j.eql(net.ssid) else false;
         if (networkRow(i, net, joining)) {
@@ -146,8 +149,12 @@ fn content(state: *State, wifi: *Wifi, actions: *Actions) void {
                 state.asking = null;
                 actions.join = .{ .ssid = .init(net.ssid), .known = net.known, .secured = net.secured };
             }
+            dvui.refresh(null, @src(), null);
         }
-        if (state.asking) |a| if (a.eql(net.ssid)) passwordPanel(state, wifi, net, joining, actions);
+        if (state.asking) |a| if (!panel_drawn and a.eql(net.ssid)) {
+            passwordPanel(state, wifi, net, joining, actions);
+            panel_drawn = true;
+        };
     }
 
     if (wifi.last) |last| switch (last.result.outcome) {

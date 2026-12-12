@@ -54,6 +54,24 @@ test "Enter in the password field joins too" {
     try std.testing.expectEqualStrings("correct horse", f.joined.?.password.?);
 }
 
+test "asking for another network's password, further down the list, moves the one panel there" {
+    var t = try start();
+    defer f.finish(&t);
+    try f.clickOn("wifi-control");
+    try f.clickOn("wifi-row-2"); // Studio 5G
+    try dvui.testing.writeText("for studio");
+    try dvui.testing.settle(f.frame);
+
+    // Library's row is below Studio 5G's panel: one panel, never two (dvui logs duplicate ids).
+    try f.clickOn("wifi-row-4");
+    try dvui.testing.writeText("for library");
+    try dvui.testing.pressKey(.enter, .none);
+    try dvui.testing.settle(f.frame);
+
+    try std.testing.expectEqualStrings("Library", f.joined.?.ssid.slice());
+    try std.testing.expectEqualStrings("for library", f.joined.?.password.?);
+}
+
 test "open and saved networks join at once, without asking" {
     var t = try start();
     defer f.finish(&t);
