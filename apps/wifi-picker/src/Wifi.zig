@@ -4,6 +4,8 @@
 //! netwifi's calls block for seconds, so they never run on the UI thread. The UI reads this each
 //! frame under `lock`; a worker writes it under the same lock, then wakes the window with
 //! `dvui.refresh(window, …)` — the form of refresh that is safe from another thread.
+//!
+//! The calls, as a tree: `Wifi.md`.
 const std = @import("std");
 const dvui = @import("dvui");
 const netwifi = @import("netwifi");
