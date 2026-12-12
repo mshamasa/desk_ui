@@ -13,6 +13,8 @@
 //! the join ends.
 //!
 //! `preview.zig` is the same dropdown in an ordinary window, under a stand-in bar.
+//!
+//! The calls, as a tree: `main.md`.
 const std = @import("std");
 const dvui = @import("dvui");
 const ui = @import("ui_common");
@@ -53,142 +55,77 @@ const Config = struct {
     theme: ?[]const u8 = null,
 };
 
-pub fn main(init: std.process.Init) !u8 {
-    const gpa = init.gpa;
-    const io = init.io;
+/// Where the dropdown is drawn: an SDL window on a Wayland layer, and dvui's backend over it.
+/// Call `backend.backend()` only once the Screen is where it stays: dvui keeps a pointer to it.
+const Screen = struct {
+    window: *c.SDL_Window,
+    renderer: *c.SDL_Renderer,
+    backend: SDLBackend,
+    layer: *layershell.Surface,
 
-    const config = parseArgs(init.minimal.args) catch |err| {
-        if (err != error.Help) std.debug.print("wifi-picker: {t}\n\n", .{err});
-        std.debug.print("{s}", .{usage});
-        return if (err == error.Help) 0 else 2;
-    };
+    fn open(io: std.Io) !Screen {
+        // std reads the environment the first time anything goes to stderr (a log line, a
+        // panic's trace), and SDL edits it as it starts, after which reading it crashes: have it
+        // read now.
+        _ = std.debug.lockStderr(&.{});
+        std.debug.unlockStderr();
 
-    var path_buf: [256]u8 = undefined;
-    const path = instance.socketPath(&path_buf, init.environ_map) catch |err| {
-        log.err("no socket path: {t}", .{err});
-        return 1;
-    };
-    if (instance.send(io, path, config.command)) return 0;
-    if (config.command == .quit or config.command == .close) return 0; // none running
-    var server = instance.listen(io, path) catch |err| {
-        log.err("cannot listen on {s}: {t}", .{ path, err });
-        return 1;
-    };
+        // Layers are Wayland's.
+        _ = c.SDL_SetHint(c.SDL_HINT_VIDEO_DRIVER, "wayland");
+        try SDLBackend.initSDL();
+        errdefer c.SDL_Quit();
+        const window = try createWindow();
+        errdefer c.SDL_DestroyWindow(window);
+        const renderer = try createRenderer(window);
+        errdefer c.SDL_DestroyRenderer(renderer);
+        const layer = try createLayer(window);
 
-    // Before going to the background, so a mistake in the theme is reported here.
-    ui.style.apply(ui.Palette.load(gpa, io, init.environ_map, config.theme));
-
-    // Hand the shell (or Waybar) back its prompt: carry on in the background. Already listening, so
-    // a click that comes in meanwhile waits in the socket's queue.
-    if (!config.foreground) {
-        var log_buf: [256]u8 = undefined;
-        const log_path = instance.logPath(&log_buf, init.environ_map) catch |err| {
-            log.err("no log path: {t}", .{err});
-            return 1;
-        };
-        switch (instance.detach(log_path) catch |err| {
-            log.err("cannot start in the background: {t}", .{err});
-            return 1;
-        }) {
-            // Exit without running this process's cleanup: the socket is the child's now.
-            .parent => std.process.exit(0),
-            .child => {},
-        }
-    }
-    defer std.Io.Dir.deleteFileAbsolute(io, path) catch {};
-
-    // netwifi's own Io, over a copy of the environment taken now: SDL unsets variables as it
-    // starts, and std reads an Io's environment when it first spawns a process (nmcli).
-    const env = try init.environ_map.createPosixBlock(init.arena.allocator(), .{});
-    var wifi_io: std.Io.Threaded = .init(gpa, .{ .environ = .{ .block = env } });
-    defer wifi_io.deinit();
-
-    // std reads the environment the first time anything goes to stderr (a log line, a panic's
-    // trace), and SDL edits it as it starts, after which reading it crashes: have it read now.
-    _ = std.debug.lockStderr(&.{});
-    std.debug.unlockStderr();
-
-    // Layers are Wayland's.
-    _ = c.SDL_SetHint(c.SDL_HINT_VIDEO_DRIVER, "wayland");
-    try SDLBackend.initSDL();
-    defer c.SDL_Quit();
-    const window = try createWindow();
-    defer c.SDL_DestroyWindow(window);
-    const renderer = try createRenderer(window);
-    defer c.SDL_DestroyRenderer(renderer);
-
-    var backend = SDLBackend.init(io, window, renderer);
-    backend.clear_window_on_begin = true; // to transparent: only the panel shows
-    defer backend.deinit();
-
-    const props = c.SDL_GetWindowProperties(window);
-    const layer = layershell.Surface.create(
-        c.SDL_GetPointerProperty(props, c.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null) orelse return error.NoWaylandDisplay,
-        c.SDL_GetPointerProperty(props, c.SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null) orelse return error.NoWaylandSurface,
-    ) catch |err| {
-        log.err("{t}: the compositor does not offer wlr-layer-shell, which the dropdown needs", .{err});
-        return 1;
-    };
-    defer layer.destroy();
-
-    var running = true;
-    var win = try dvui.Window.init(@src(), gpa, backend.backend(), .{ .theme = ui.theme.dark(), .open_flag = &running });
-    defer win.deinit();
-
-    var wifi: Wifi = .{ .io = wifi_io.io(), .win = &win };
-    // The list is there the moment the dropdown first opens.
-    wifi.startScan(false);
-
-    var inbox: Inbox = .{ .win = &win };
-    inbox.put(config.command);
-    const listener = try std.Thread.spawn(.{}, Inbox.listen, .{ &inbox, io, &server });
-    listener.detach(); // blocked in accept until the process ends
-
-    var app: App = .{ .wifi = &wifi, .layer = layer, .window = window, .right = config.right };
-    var interrupted = false;
-    while (running) {
-        if (inbox.take()) |cmd| switch (cmd) {
-            .toggle => if (app.state.open) app.close() else app.open(),
-            .open => app.open(),
-            .close => app.close(),
-            .quit => break,
-        };
-
-        if (!app.shown) {
-            // Closed. Done, unless a join is still running: NetworkManager would finish it
-            // without us, but a failed one leaves a profile behind to clean up (netwifi does).
-            if (!app.joining()) break;
-            // Out of sight until it ends (or another click opens the dropdown again).
-            _ = c.SDL_WaitEvent(null);
-            var e: c.SDL_Event = undefined;
-            while (c.SDL_PollEvent(&e)) {
-                if (e.type == c.SDL_EVENT_QUIT) running = false;
-            }
-            interrupted = true;
-            continue;
-        }
-
-        if (!app.layerChanges()) continue;
-
-        const nstime = win.beginWait(interrupted);
-        try win.begin(nstime);
-        try backend.addAllEvents(&win);
-        const up = app.frame();
-        const end_micros = try win.end(.{});
-        if (!up) {
-            // Closed and done animating: take the (now empty) layer down.
-            app.hide();
-            continue;
-        }
-        interrupted = try backend.waitEventTimeout(win.waitTime(end_micros));
+        var backend = SDLBackend.init(io, window, renderer);
+        backend.clear_window_on_begin = true; // to transparent: only the panel shows
+        return .{ .window = window, .renderer = renderer, .backend = backend, .layer = layer };
     }
 
-    // Leave nothing behind: stop a scan (and its nmcli) no one will see, free the socket for the
-    // next click's picker, and go without waiting on the rest.
-    wifi.cancelScan();
-    std.Io.Dir.deleteFileAbsolute(io, path) catch {};
-    std.process.exit(0);
-}
+    fn close(self: *Screen) void {
+        self.layer.destroy();
+        self.backend.deinit();
+        c.SDL_DestroyRenderer(self.renderer);
+        c.SDL_DestroyWindow(self.window);
+        c.SDL_Quit();
+    }
+};
+
+/// Commands from other runs, handed over by the listener thread.
+const Inbox = struct {
+    win: *dvui.Window,
+    /// A `Command`, or 0 for none.
+    pending: std.atomic.Value(u8) = .init(0),
+
+    fn put(self: *Inbox, cmd: instance.Command) void {
+        self.pending.store(@backingInt(cmd), .release);
+    }
+
+    fn take(self: *Inbox) ?instance.Command {
+        return std.enums.fromInt(instance.Command, self.pending.swap(0, .acquire));
+    }
+
+    /// Starts the listener thread. It runs until the process ends.
+    fn startListening(self: *Inbox, io: std.Io, server: *std.Io.net.Server) !void {
+        const listener = try std.Thread.spawn(.{}, listen, .{ self, io, server });
+        listener.detach(); // blocked in accept until the process ends
+    }
+
+    fn listen(self: *Inbox, io: std.Io, server: *std.Io.net.Server) void {
+        while (true) {
+            const cmd = instance.accept(io, server) catch |err| {
+                log.err("listening for clicks stopped: {t}", .{err});
+                return;
+            } orelse continue;
+            self.put(cmd);
+            // Wakes the main loop (safe from another thread).
+            dvui.refresh(self.win, @src(), null);
+        }
+    }
+};
 
 const App = struct {
     wifi: *Wifi,
@@ -198,6 +135,58 @@ const App = struct {
     state: picker.State = .{},
     /// The layer is up.
     shown: bool = false,
+
+    /// The picker's loop. Returns on `--quit`, when SDL is told to quit, or when the dropdown has
+    /// closed with no join left to see through.
+    fn run(self: *App, inbox: *Inbox, win: *dvui.Window, backend: *SDLBackend, running: *const bool) !void {
+        var interrupted = false;
+        while (running.*) {
+            if (inbox.take()) |cmd| {
+                if (!self.applyCommand(cmd)) return;
+            }
+
+            if (!self.shown) {
+                // Closed. Done, unless a join is still running: NetworkManager would finish it
+                // without us, but a failed one leaves a profile behind to clean up (netwifi does).
+                if (!self.joining()) return;
+                // Out of sight until it ends (or another click opens the dropdown again).
+                if (!sleepUntilEvent()) return;
+                interrupted = true;
+                continue;
+            }
+
+            if (!self.layerChanges()) continue;
+            interrupted = try self.drawAndWait(win, backend, interrupted);
+        }
+    }
+
+    /// Does what another run asked. False for `.quit`.
+    fn applyCommand(self: *App, cmd: instance.Command) bool {
+        switch (cmd) {
+            .toggle => if (self.state.open) self.close() else self.open(),
+            .open => self.open(),
+            .close => self.close(),
+            .quit => return false,
+        }
+        return true;
+    }
+
+    /// Draws one frame, then waits for the next event or animation step. True if an event ended
+    /// the wait early. Once the dropdown has closed and finished animating, takes the layer down
+    /// instead of waiting.
+    fn drawAndWait(self: *App, win: *dvui.Window, backend: *SDLBackend, interrupted: bool) !bool {
+        const nstime = win.beginWait(interrupted);
+        try win.begin(nstime);
+        try backend.addAllEvents(win);
+        const up = self.frame();
+        const end_micros = try win.end(.{});
+        if (!up) {
+            // Closed and done animating: take the (now empty) layer down.
+            self.hide();
+            return interrupted;
+        }
+        return try backend.waitEventTimeout(win.waitTime(end_micros));
+    }
 
     fn open(self: *App) void {
         if (self.state.open) return;
@@ -274,32 +263,54 @@ const App = struct {
     }
 };
 
-/// Commands from other runs, handed over by the listener thread.
-const Inbox = struct {
-    win: *dvui.Window,
-    /// A `Command`, or 0 for none.
-    pending: std.atomic.Value(u8) = .init(0),
+pub fn main(init: std.process.Init) !u8 {
+    const gpa = init.gpa;
+    const io = init.io;
+    const environ = init.environ_map;
 
-    fn put(self: *Inbox, cmd: instance.Command) void {
-        self.pending.store(@backingInt(cmd), .release);
-    }
+    const config = parseArgs(init.minimal.args) catch |err| return printUsage(err);
 
-    fn take(self: *Inbox) ?instance.Command {
-        return std.enums.fromInt(instance.Command, self.pending.swap(0, .acquire));
-    }
+    var path_buf: [256]u8 = undefined;
+    const path = instance.socketPath(&path_buf, environ) catch |err| {
+        log.err("no socket path: {t}", .{err});
+        return 1;
+    };
+    var server = (claimInstance(io, path, config.command) catch return 1) orelse return 0;
 
-    fn listen(self: *Inbox, io: std.Io, server: *std.Io.net.Server) void {
-        while (true) {
-            const cmd = instance.accept(io, server) catch |err| {
-                log.err("listening for clicks stopped: {t}", .{err});
-                return;
-            } orelse continue;
-            self.put(cmd);
-            // Wakes the main loop (safe from another thread).
-            dvui.refresh(self.win, @src(), null);
-        }
-    }
-};
+    // Only the run that becomes the picker loads the theme: the others just hand over a command.
+    // Before going to the background, so a mistake in the theme is reported here.
+    ui.style.apply(ui.Palette.load(gpa, io, environ, config.theme));
+
+    if (!config.foreground) goToBackground(environ) catch return 1;
+    defer std.Io.Dir.deleteFileAbsolute(io, path) catch {};
+
+    var wifi_io = try wifiIo(gpa, init.arena.allocator(), environ);
+    defer wifi_io.deinit();
+
+    var screen = Screen.open(io) catch return 1;
+    defer screen.close();
+
+    var running = true;
+    var win = try dvui.Window.init(@src(), gpa, screen.backend.backend(), .{ .theme = ui.theme.dark(), .open_flag = &running });
+    defer win.deinit();
+
+    var wifi: Wifi = .{ .io = wifi_io.io(), .win = &win };
+    // The list is there the moment the dropdown first opens.
+    wifi.startScan(false);
+
+    var inbox: Inbox = .{ .win = &win };
+    inbox.put(config.command);
+    try inbox.startListening(io, &server);
+
+    var app: App = .{ .wifi = &wifi, .layer = screen.layer, .window = screen.window, .right = config.right };
+    try app.run(&inbox, &win, &screen.backend, &running);
+
+    // Leave nothing behind: stop a scan (and its nmcli) no one will see, free the socket for the
+    // next click's picker, and go without waiting on the rest.
+    wifi.cancelScan();
+    std.Io.Dir.deleteFileAbsolute(io, path) catch {};
+    std.process.exit(0);
+}
 
 fn parseArgs(args: std.process.Args) !Config {
     var config: Config = .{};
@@ -322,6 +333,51 @@ fn parseArgs(args: std.process.Args) !Config {
         }
     }
     return config;
+}
+
+/// Prints the usage, after the error unless it is `--help`. The exit code: 0 for `--help`,
+/// else 2.
+fn printUsage(err: anyerror) u8 {
+    if (err != error.Help) std.debug.print("wifi-picker: {t}\n\n", .{err});
+    std.debug.print("{s}", .{usage});
+    return if (err == error.Help) 0 else 2;
+}
+
+/// The socket later runs send their commands to: this run becomes the picker. Null if there is
+/// nothing more to do: a running picker took `command`, or none is running to close or quit.
+fn claimInstance(io: std.Io, path: []const u8, command: instance.Command) !?std.Io.net.Server {
+    if (instance.send(io, path, command)) return null;
+    if (command == .quit or command == .close) return null; // none running
+    return instance.listen(io, path) catch |err| {
+        log.err("cannot listen on {s}: {t}", .{ path, err });
+        return err;
+    };
+}
+
+/// Hands the shell (or Waybar) back its prompt: the parent exits here, and the child carries on,
+/// logging to a file. Already listening, so a click that comes in meanwhile waits in the
+/// socket's queue.
+fn goToBackground(environ: *const std.process.Environ.Map) !void {
+    var log_buf: [256]u8 = undefined;
+    const log_path = instance.logPath(&log_buf, environ) catch |err| {
+        log.err("no log path: {t}", .{err});
+        return err;
+    };
+    switch (instance.detach(log_path) catch |err| {
+        log.err("cannot start in the background: {t}", .{err});
+        return err;
+    }) {
+        // Exit without running this process's cleanup: the socket is the child's now.
+        .parent => std.process.exit(0),
+        .child => {},
+    }
+}
+
+/// netwifi's own Io, over a copy of the environment taken now: SDL unsets variables as it
+/// starts, and std reads an Io's environment when it first spawns a process (nmcli).
+fn wifiIo(gpa: std.mem.Allocator, arena: std.mem.Allocator, environ: *const std.process.Environ.Map) !std.Io.Threaded {
+    const env = try environ.createPosixBlock(arena, .{});
+    return .init(gpa, .{ .environ = .{ .block = env } });
 }
 
 /// An SDL window whose Wayland surface has no role: the layer gives it one.
@@ -354,4 +410,33 @@ fn createRenderer(window: *c.SDL_Window) !*c.SDL_Renderer {
     const pma = c.SDL_ComposeCustomBlendMode(c.SDL_BLENDFACTOR_ONE, c.SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, c.SDL_BLENDOPERATION_ADD, c.SDL_BLENDFACTOR_ONE, c.SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA, c.SDL_BLENDOPERATION_ADD);
     _ = c.SDL_SetRenderDrawBlendMode(renderer, pma);
     return renderer;
+}
+
+/// The layer that gives the window's Wayland surface its role.
+fn createLayer(window: *c.SDL_Window) !*layershell.Surface {
+    const props = c.SDL_GetWindowProperties(window);
+    const display = c.SDL_GetPointerProperty(props, c.SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, null) orelse {
+        log.err("the window has no Wayland display", .{});
+        return error.NoWaylandDisplay;
+    };
+    const surface = c.SDL_GetPointerProperty(props, c.SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, null) orelse {
+        log.err("the window has no Wayland surface", .{});
+        return error.NoWaylandSurface;
+    };
+    return layershell.Surface.create(display, surface) catch |err| {
+        log.err("{t}: the compositor does not offer wlr-layer-shell, which the dropdown needs", .{err});
+        return err;
+    };
+}
+
+/// Sleeps until SDL has an event: a command from another run, or news from the join. False if
+/// SDL was told to quit.
+fn sleepUntilEvent() bool {
+    _ = c.SDL_WaitEvent(null);
+    var quit = false;
+    var e: c.SDL_Event = undefined;
+    while (c.SDL_PollEvent(&e)) {
+        if (e.type == c.SDL_EVENT_QUIT) quit = true;
+    }
+    return !quit;
 }
