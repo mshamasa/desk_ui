@@ -5,6 +5,11 @@
 - Before you change code, show the plan as a tree or a table. Wait for my OK.
   - Docs fixes (typos, wording, comments, `.md` files) need no plan. Do them.
 
+## Plan
+- At the start of a session, read `PLAN.md`. The first box that is not checked is where we are.
+- When a step is committed, check its box in the same commit.
+- If the plan changes, update `PLAN.md` first.
+
 ## Code style
 - Write each function as a named step. The name tells what you get back, or what the
   step does. Example: `parseArgs` gives a `Config`. You know what it does without reading it.
@@ -38,7 +43,8 @@ main
 ```
 
 ## Project facts
-- Linux only. Support NetworkManager and iwd. Use Linux APIs directly.
+- Linux only, but any distro. Wi-Fi: NetworkManager now; iwd and wpa_supplicant next.
+  Use Linux APIs directly.
 - Zig 0.17 is on PATH in this directory: direnv (`.envrc`) loads `shell.nix`.
 - `zig build test` runs all tests. `zig build shots` saves each dropdown state as a PNG
   in `zig-out/shots`.
