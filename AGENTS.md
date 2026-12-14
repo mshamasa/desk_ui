@@ -43,7 +43,8 @@ main
 ```
 
 ## Project facts
-- Linux only, but any distro. Wi-Fi: NetworkManager now; iwd and wpa_supplicant next.
+- Linux only, but any distro. Wi-Fi: NetworkManager only. We do not write iwd or
+  wpa_supplicant backends. Contributions for them are welcome.
   Use Linux APIs directly.
 - Zig 0.17 is on PATH in this directory: direnv (`.envrc`) loads `shell.nix`.
 - `zig build test` runs all tests. `zig build shots` saves each dropdown state as a PNG

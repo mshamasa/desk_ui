@@ -139,7 +139,8 @@ the UI asks (`picker.Actions`), `Wifi` runs it on a thread and wakes the window 
   renamed profile reads as a new network and asks for its password.
 - Hidden networks, enterprise (802.1X) networks, and turning Wi-Fi on/off are not handled.
 - **Needs NetworkManager.** A system that runs plain iwd, wpa_supplicant or ConnMan instead gets
-  "NetworkManager (nmcli) was not found." (see *Later*, 3).
+  "NetworkManager (nmcli) was not found." We do not plan other backends. Contributions are
+  welcome: a backend implements `scan` and `connect` from `packages/netwifi/src/root.zig`.
 - **Placed by `--right`**, not under the module itself: Waybar does not say where a click was.
 - **The keyboard stays with the dropdown** while it is up, even after a click on another part of
   the bar (which the layer does not cover); Escape, a click below the bar, or the Wi-Fi module
@@ -148,15 +149,13 @@ the UI asks (`picker.Actions`), `Wifi` runs it on a thread and wakes the window 
 
 ## Later
 
-1. **D-Bus backend** for NetworkManager instead of `nmcli`: passwords never on a command line, a
+1. **D-Bus backend** for NetworkManager instead of `nmcli` (in progress, see `PLAN.md`): passwords never on a command line, a
    profile's real SSID, live updates (signal, connect/disconnect) instead of polling.
 2. **Frost**: blur what is behind the panel, then drop the fill to ~35% opacity. Mango can blur
    layers itself (`blur_layer=1`), but blurs the whole layer, and ours covers the screen: the
    layer would have to shrink to the panel (and outside clicks be caught another way). Or a blur
    pass in dvui (Fizzy does this with a patched dvui: `deferRender`).
-3. **iwd backend** (its D-Bus API, `net.connman.iwd`) for systems that run iwd without
-   NetworkManager; `netwifi` uses whichever of the two is on the system bus.
-4. **Under the module**: open below the module that was clicked (the pointer's position when the
+3. **Under the module**: open below the module that was clicked (the pointer's position when the
    layer maps, or Waybar's module geometry), instead of a fixed `--right`.
-5. Hidden networks ("Other…"), Wi-Fi on/off switch, "Forget this network", keyboard navigation of
+4. Hidden networks ("Other…"), Wi-Fi on/off switch, "Forget this network", keyboard navigation of
    the rows with arrow keys.
