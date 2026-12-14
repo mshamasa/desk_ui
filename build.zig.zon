@@ -4,6 +4,7 @@
     .fingerprint = 0xe93ffebecacaef07,
     .minimum_zig_version = "0.17.0",
     .dependencies = .{
+        .dbus = .{ .path = "packages/dbus" },
         .netwifi = .{ .path = "packages/netwifi" },
         .ui_common = .{ .path = "packages/ui_common" },
         .layershell = .{ .path = "packages/layershell" },

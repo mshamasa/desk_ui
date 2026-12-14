@@ -10,6 +10,7 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const dbus = b.dependency("dbus", .{ .target = target, .optimize = optimize }).module("dbus");
     const netwifi_dep = b.dependency("netwifi", .{ .target = target, .optimize = optimize });
     const netwifi = netwifi_dep.module("netwifi");
     const ui_common_dep = b.dependency("ui_common", .{ .target = target, .optimize = optimize });
@@ -31,6 +32,7 @@ pub fn build(b: *std.Build) void {
 
     const test_step = b.step("test", "Run every test: the packages' and the apps' UI tests");
     const test_roots = [_]*std.Build.Module{
+        dbus,
         netwifi,
         // with dvui's testing backend: Spring, Palette, widgets
         ui_common_testing,

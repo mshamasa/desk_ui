@@ -14,9 +14,9 @@ welcome: a new backend implements `scan` and `connect` from `root.zig`.
 ## Steps
 
 **1. D-Bus client (`packages/dbus`)**
-- [ ] 1.1 Connect to the system bus and authenticate
+- [x] 1.1 Connect to the system bus and authenticate
 - [ ] 1.2 Encode and decode messages
-- [ ] 1.3 Method calls and replies, with cancel
+- [ ] 1.3 Method calls and replies (first: `Hello`), with cancel
 - [ ] 1.4 Properties and signals
 - [ ] 1.5 Zero buffers that held a password
 
@@ -56,8 +56,8 @@ Only the transport. It does not know about Wi-Fi.
 
 - Open the Unix socket `/run/dbus/system_bus_socket` (or `DBUS_SYSTEM_BUS_ADDRESS`).
 - Auth: `EXTERNAL` with our uid in hex, then `BEGIN`.
-- Call `Hello` to get our unique name.
-- Done when: a test connects to the real system bus and gets a name.
+- `Hello` is a method call, so it is in 1.3.
+- Done when: a test connects to the real system bus and gets the server's GUID.
 
 ### 1.2 Encode and decode messages
 
@@ -71,7 +71,9 @@ Only the transport. It does not know about Wi-Fi.
 - `call(destination, path, interface, method, args) → reply` or a D-Bus error with its name.
 - Match each reply to its call by serial.
 - All reads go through `std.Io`, so a canceled task stops a call (as nmcli is killed now).
-- Done when: a test calls `org.freedesktop.DBus.ListNames` on the real bus.
+- After the auth, call `Hello` to get our unique name. The bus needs it before any other call.
+- Done when: a test gets our unique name, then calls `org.freedesktop.DBus.ListNames` on the
+  real bus.
 
 ### 1.4 Properties and signals
 

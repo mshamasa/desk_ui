@@ -74,6 +74,7 @@ starts, and the default is used.
 
 ```
 packages/
+  dbus/         a small D-Bus client for the system bus (the transport only)
   netwifi/      Wi-Fi scan and join (NetworkManager via nmcli)
   ui_common/    the shared look: palette, style, theme, glass Popover, Spring, small widgets
   layershell/   a Wayland layer surface for an SDL window: how dropdowns drop out of a bar
