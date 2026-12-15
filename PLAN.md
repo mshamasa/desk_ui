@@ -16,7 +16,7 @@ welcome: a new backend implements `scan` and `connect` from `root.zig`.
 **1. D-Bus client (`packages/dbus`)**
 - [x] 1.1 Connect to the system bus and authenticate
 - [x] 1.2 Encode and decode messages
-- [ ] 1.3 Method calls and replies (first: `Hello`), with cancel
+- [x] 1.3 Method calls and replies (first: `Hello`), with cancel
 - [ ] 1.4 Properties and signals
 - [ ] 1.5 Zero buffers that held a password
 

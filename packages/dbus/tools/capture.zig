@@ -14,6 +14,33 @@ const dbus = @import("dbus");
 
 const log = std.log.scoped(.capture);
 
+/// The socket after the auth, before `Hello`. `Connection.open` sends `Hello` itself, and we want
+/// its raw reply, so the tool does its own small connection.
+const RawBus = struct {
+    io: Io,
+    stream: Io.net.Stream,
+    read_buf: [64 * 1024]u8 = undefined,
+    write_buf: [4096]u8 = undefined,
+    reader: Io.net.Stream.Reader = undefined,
+    writer: Io.net.Stream.Writer = undefined,
+
+    /// Connects and authenticates. The RawBus must not move after this: its reader and writer
+    /// point into it.
+    fn open(self: *RawBus, env_value: ?[]const u8) !void {
+        const path = try dbus.address.systemBusPath(env_value);
+        const unix_address = try Io.net.UnixAddress.init(path.slice());
+        self.stream = try unix_address.connect(self.io);
+        errdefer self.stream.close(self.io);
+        self.reader = self.stream.reader(self.io, &self.read_buf);
+        self.writer = self.stream.writer(self.io, &self.write_buf);
+        _ = try dbus.auth.authenticate(&self.reader.interface, &self.writer.interface, std.os.linux.getuid());
+    }
+
+    fn close(self: *RawBus) void {
+        self.stream.close(self.io);
+    }
+};
+
 /// A message we sent, and what came back before its reply.
 const Exchange = struct {
     gpa: std.mem.Allocator,
@@ -44,14 +71,18 @@ pub fn main(init: std.process.Init) !u8 {
     };
     defer out_dir.close(io);
 
-    var conn = dbus.Connection.openSystem(gpa, io, init.environ_map.get("DBUS_SYSTEM_BUS_ADDRESS")) catch return 1;
-    defer conn.deinit();
+    var bus: RawBus = .{ .io = io, .stream = undefined };
+    bus.open(init.environ_map.get("DBUS_SYSTEM_BUS_ADDRESS")) catch |err| {
+        log.err("cannot open the system bus: {t}", .{err});
+        return 1;
+    };
+    defer bus.close();
 
-    var hello = try call(gpa, &conn, helloHeader(), "");
+    var hello = try call(gpa, &bus, helloHeader(), "");
     defer hello.deinit();
     var get_all_body = try getAllBody(gpa);
     defer get_all_body.deinit(gpa);
-    var get_all = try call(gpa, &conn, getAllHeader(), get_all_body.items);
+    var get_all = try call(gpa, &bus, getAllHeader(), get_all_body.items);
     defer get_all.deinit();
 
     try save(io, out_dir, "hello_reply.bin", hello.reply);
@@ -105,19 +136,19 @@ fn getAllBody(gpa: std.mem.Allocator) !std.ArrayList(u8) {
     return body;
 }
 
-/// Sends the call, then reads messages until its reply. Step 1.3 replaces this with the real
-/// call API; this is only enough for a tool that makes two calls.
-fn call(gpa: std.mem.Allocator, conn: *dbus.Connection, header: dbus.message.Header, body: []const u8) !Exchange {
+/// Sends the call, then reads messages until its reply. Unlike `Connection.call`, it keeps the
+/// first signal (NameAcquired), and it has no timeout: it is only for this tool.
+fn call(gpa: std.mem.Allocator, bus: *RawBus, header: dbus.message.Header, body: []const u8) !Exchange {
     const bytes = try dbus.message.encode(gpa, header, body);
     defer gpa.free(bytes);
-    const w = &conn.writer.interface;
+    const w = &bus.writer.interface;
     try w.writeAll(bytes);
     try w.flush();
 
     var signal: ?[]u8 = null;
     errdefer if (signal) |s| gpa.free(s);
     while (true) {
-        const msg_bytes = try readMessage(gpa, conn);
+        const msg_bytes = try readMessage(gpa, bus);
         const msg = dbus.message.decode(msg_bytes) catch |err| {
             log.err("bad message from the bus: {t}", .{err});
             gpa.free(msg_bytes);
@@ -136,8 +167,8 @@ fn call(gpa: std.mem.Allocator, conn: *dbus.Connection, header: dbus.message.Hea
 }
 
 /// One whole message, as bytes the caller frees.
-fn readMessage(gpa: std.mem.Allocator, conn: *dbus.Connection) ![]u8 {
-    const r = &conn.reader.interface;
+fn readMessage(gpa: std.mem.Allocator, bus: *RawBus) ![]u8 {
+    const r = &bus.reader.interface;
     const first = try r.peek(dbus.message.fixed_header_len);
     const len = try dbus.message.totalLength(first[0..dbus.message.fixed_header_len]);
     return r.readAllocAll(gpa, len);
